@@ -1,0 +1,229 @@
+<title>Money jars</title>
+<meta name="claude:search" content="A personal budgeting app for irregular income. Log daily income, spending and savings, and watch money fill four jars in priority order. Unspent irregular-cost and savings money rolls over. Shows safe daily spending, trend charts, history-based lean-plan suggestions and CSV export.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f3f7f4;--card:#fff;--ink:#14241e;--mute:#566b62;--line:#cbd9d1;--main:#0f5c48;--on:#fff;--warn:#a85d00;--alt:#7a9a8c;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#0f1a16;--card:#17261f;--ink:#e7f1ec;--mute:#9db3a9;--line:#31473d;--main:#63c7a6;--on:#08221a;--warn:#f0b354;--alt:#5d7a6d}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#0f1a16;--card:#17261f;--ink:#e7f1ec;--mute:#9db3a9;--line:#31473d;--main:#63c7a6;--on:#08221a;--warn:#f0b354;--alt:#5d7a6d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:46rem;margin:auto;padding:1rem}h1{font-size:1.2rem;margin:0}h2{font-size:1.1rem;margin:1.8rem 0 .6rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap}
+.big{font-size:clamp(2.8rem,13vw,4.5rem);font-weight:700;line-height:1;margin:1.4rem 0 .2rem;color:var(--main)}
+p{margin:.3rem 0;color:var(--mute)}.warn{border:3px solid var(--warn);border-radius:.5rem;padding:.8rem 1rem;margin-top:1rem;color:var(--ink);background:var(--card);font-weight:700;position:sticky;top:0;z-index:5}
+.jars{display:grid;grid-template-columns:repeat(4,1fr);gap:.5rem;margin-top:1.2rem}
+.jar{text-align:center;font-size:.8rem}.glass{height:8rem;border:2px solid var(--line);border-top:0;border-radius:0 0 1.2rem 1.2rem;background:var(--card);display:flex;align-items:flex-end;overflow:hidden}
+.fill{width:100%;background:var(--main);transition:height .4s}.over .fill{background:var(--warn)}.over b{color:var(--warn)}.jar b{display:block;font-size:1rem}
+form,.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:.6rem}
+label{font-size:.82rem;color:var(--mute);min-width:0}input,select{width:100%;min-height:44px;font:inherit;padding:.55rem;border:1px solid var(--line);border-radius:.4rem;background:var(--card);color:var(--ink)}
+button{font:inherit;font-weight:700;min-height:44px;min-width:44px;padding:.65rem 1rem;border:0;border-radius:.4rem;background:var(--main);color:var(--on);cursor:pointer}
+button.alt{background:none;color:var(--ink);border:1px solid var(--line)}button:disabled{opacity:.5}
+form button{grid-column:1/-1}:focus-visible{outline:3px solid var(--warn)}
+li{display:flex;justify-content:space-between;align-items:center;gap:.4rem;border-bottom:1px solid var(--line);padding:.3rem 0}ul{list-style:none;padding:0}
+li span:first-child{flex:1}li button{font-weight:400}
+summary{cursor:pointer;margin-top:1.5rem;font-weight:700;min-height:44px}#month{width:auto}
+svg{width:100%;height:auto;display:block}table{width:100%;border-collapse:collapse}td,th{padding:.35rem;text-align:right;border-bottom:1px solid var(--line)}th:first-child,td:first-child{text-align:left}.row{display:flex;gap:.6rem;flex-wrap:wrap;margin-top:.6rem}
+</style>
+<div id="gate" hidden style="max-width:26rem;margin:12vh auto;padding:1rem"><h1>Money jars</h1><p id="gmsg"></p><form id="lockf"><label>Passphrase<input type="password" id="pw" autocomplete="current-password" required minlength="8"></label><label id="pl2" hidden>Repeat passphrase<input type="password" id="pw2" autocomplete="new-password"></label><button id="gb">Unlock</button></form></div>
+<main id="app">
+<header><h1>Money jars</h1><div class="row" style="margin:0"><select id="ledger" aria-label="Account" style="width:auto"></select><input type="month" id="month" aria-label="Month"></div></header>
+<div class="warn" id="warn" role="alert" hidden></div>
+<div class="big" id="day">0</div><p id="sum"></p><p id="proj"></p><p id="status" role="status">Loading your records…</p><label>Money I expect this month, not yet received<input type="number" id="exp" min="0" step="any" inputmode="decimal" placeholder="0"></label><p id="hint"></p><p id="remind"></p><p id="members"></p>
+<div class="jars" id="jars"></div>
+<h2 id="ftitle">Add money in or out</h2>
+<form id="add">
+<label>Date<input type="date" name="date" required></label>
+<label>Amount<input type="number" name="amount" min="0.01" step="any" inputmode="decimal" required></label>
+<label>Jar<select name="bucket"></select></label>
+<label>Category<select name="cat"></select></label>
+<label>Paid by<select name="method"><option>Mobile money<option>Cash<option>Bank<option>Card</select></label>
+<label>Note<input name="note" maxlength="80"></label>
+<button id="save" disabled>Save entry</button>
+<button type="button" class="alt" id="cancel" hidden style="grid-column:1/-1">Cancel edit</button>
+</form>
+<h2>Entries this month</h2><div class="row"><input id="q" type="search" placeholder="Search category or note" aria-label="Search entries" style="flex:2 1 12rem"><select id="fb" aria-label="Filter by jar" style="flex:1 1 8rem"></select></div><ul id="list"></ul>
+<h2>Trends</h2><div id="charts"></div>
+<details><summary>Personal and shared accounts</summary>
+<p>Your personal account is private to you. A shared account for a couple, family or group has its own budget, entries, goals and net worth, and every member sees and can change all of it. Each member must be added to this app as a Contributor or Editor by its owner, and anyone with the invite code can join, so treat the code like a password.</p>
+<ul id="ledgers"></ul>
+<form id="mkg"><label>Shared account name<input name="name" required maxlength="40"></label><label>Your name in it<input name="me" required maxlength="24"></label><button>Create shared account</button></form>
+<form id="jng"><label>Invite code<input name="code" required maxlength="80" autocomplete="off"></label><label>Your name in it<input name="me" required maxlength="24"></label><button>Join with code</button></form></details>
+<details><summary>Recurring bills</summary><p>Save bills that repeat monthly, then add this month's in one tap. Ones already added are skipped.</p><ul id="recl"></ul>
+<form id="recf"><label>Category<input name="cat" required maxlength="30"></label><label>Amount<input name="amount" type="number" min="0.01" step="any" required></label><label>Jar<select name="bucket"></select></label><label>Day of month<input name="day" type="number" min="1" max="28" value="1" required></label><button>Save recurring bill</button></form>
+<div class="row"><button class="alt" id="addrec" type="button">Add this month's recurring entries</button></div></details>
+<details><summary>Savings goals</summary><ul id="goall"></ul>
+<form id="goalf"><label>Goal name<input name="name" required maxlength="40"></label><label>Target amount<input name="target" type="number" min="1" step="any" required></label><label>Target month<input name="date" type="month" required></label><label>Saved so far<input name="saved" type="number" min="0" step="any" value="0"></label><button>Save goal</button></form></details>
+<details><summary>Net worth and debts</summary><p id="nwtot"></p><ul id="acctl"></ul>
+<form id="acctf"><label>Name<input name="name" required maxlength="40"></label><label>Type<select name="kind"><option>Asset<option>Debt</select></label><label>Balance<input name="balance" type="number" min="0" step="any" required></label><button>Save account</button></form><p id="nwhist"></p></details>
+<details><summary>Compare months</summary><label>Compare this month with<input type="month" id="cmp"></label><div id="cmpout"></div></details>
+<details><summary>Import entries from CSV</summary><p>Works with this app's export, your spreadsheet's Daily log saved as CSV, or a statement with date, amount (or Paid in and Withdrawn) and details columns. Dates like 31/12/2026 are read day first. You see a count before anything is added.</p><input type="file" id="imp" accept=".csv,text/csv" aria-label="Choose a CSV file"><div id="impout"></div></details>
+<details><summary>Security and test data</summary><p>Your passphrase encrypts your personal data in this browser before it is saved. Shared accounts are not encrypted this way. The app locks itself after 15 minutes without use.</p>
+<div class="row"><button class="alt" id="lockn" type="button">Lock now</button><button class="alt" id="encall" type="button">Encrypt my existing data</button></div>
+<p>Test data fills December with sample entries marked as test, so you can try the app and then remove them.</p>
+<div class="row"><button class="alt" id="tload" type="button">Load December test data</button><button class="alt" id="tdel" type="button">Remove all test data</button></div></details>
+<details><summary>Plan and export</summary>
+<p>Income fills the jars in order up to your lean-month amounts. Extra income is split by the percentages, which must total 100. Unspent irregular and savings money carries over.</p>
+<form id="plan"><div class="grid" id="fields" style="grid-column:1/-1"></div><button>Save plan</button></form>
+<div class="row"><button class="alt" id="suggest" type="button">Suggest plan from history</button><button class="alt" id="export" type="button" hidden>Export all entries (CSV)</button><button class="alt" id="rebuild" type="button" hidden>Rebuild missing monthly history</button><button class="alt" id="recalc" type="button" hidden>Recalculate history with today's plan</button><button class="alt" id="ics" type="button" hidden>Daily reminder (calendar file)</button></div>
+</details>
+</main>
+<script>
+const J=["Essentials","Irregular","Savings","Flexible"],$=id=>document.getElementById(id),f=$("add"),pf=$("plan");
+const C={Income:["Salary / pay","Business / side income","Other"],Essentials:["Food","Rent","Transport","Utilities and airtime","Debt payment","School / health","Fees and charges","Other"],Irregular:["School / health","Repairs","Annual bills","Family support","Other"],Savings:["Emergency fund","Goal savings"],Flexible:["Leisure","Eating out","Gifts","Other"]};
+let plan={lean:[30000,4000,3000,3000],share:[10,20,40,30]},items=[],hist=[],expd=0,editFrom,editBy,lastNw,gid="",me="",want=null,db,uid,P,editId,pending,unsub=[],timer,dl;
+const pad=n=>String(n).padStart(2,"0"),now=new Date(),today=`${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}`;
+const num=n=>Math.round(n).toLocaleString("en-US"),el=(t,x,c)=>{const e=document.createElement(t);if(x!=null)e.textContent=x;if(c)e.className=c;return e};
+const options=(s,a)=>s.replaceChildren(...a.map(x=>el("option",x))),note=t=>$("status").textContent=t;
+function warn(t){$("warn").hidden=!t;$("warn").textContent=t||""}
+options(f.bucket,["Essentials","Income","Irregular","Savings","Flexible"]);
+const cats=()=>options(f.cat,C[f.bucket.value]);f.bucket.onchange=cats;cats();
+f.date.value=today;$("month").value=today.slice(0,7);
+function fields(){$("fields").replaceChildren(...["lean","share"].flatMap(k=>J.map((j,i)=>{const l=el("label",j+(k=="lean"?" amount":" % of extra")),x=el("input");x.type="number";x.min=0;x.required=true;x.name=k+i;x.value=plan[k][i];l.append(x);return l})))}
+const planFor=m=>(m<today.slice(0,7)&&hist.find(h=>h.month==m)?.plan)||plan;
+function calc(es,inc,pl=plan){const t=b=>es.filter(e=>e.bucket==b).reduce((s,e)=>s+e.amount,0),income=inc??t("Income"),L=pl.lean.reduce((a,b)=>a+b,0);let rest=income;
+const got=pl.lean.map((v,i)=>{const x=Math.min(v,rest);rest-=x;return x+Math.max(0,income-L)*pl.share[i]/100});return{income,got,used:J.map(t)}}
+const mine=()=>{const m=$("month").value;return items.filter(e=>e.date.startsWith(m))};
+function bars(title,data,names){const NS="http://www.w3.org/2000/svg",s=document.createElementNS(NS,"svg"),W=360,H=150,max=Math.max(1,...data.flatMap(d=>d.v)),n=data.length,k=data[0]?.v.length||1,bw=Math.min(22,(W-20)/(n*(k+1)));
+s.setAttribute("viewBox",`0 0 ${W} ${H+30}`);s.setAttribute("role","img");s.setAttribute("aria-label",title+": "+data.map(d=>d.l+" "+d.v.map(num).join("/")).join("; "));
+const add=(t,a,x)=>{const e=document.createElementNS(NS,t);for(const q in a)e.setAttribute(q,a[q]);if(x)e.textContent=x;s.append(e)};
+data.forEach((d,i)=>{const x0=10+i*(W-20)/n;d.v.forEach((v,j)=>{const h=v/max*H;add("rect",{x:x0+j*bw,y:H-h,width:bw-2,height:h,fill:["var(--main)","var(--warn)","var(--alt)"][j]})});add("text",{x:x0,y:H+14,fill:"var(--mute)","font-size":10},d.l)});
+const w=el("div");w.append(el("p",title+(names?" ("+names+")":"")));w.append(s);$("charts").append(w)}
+function draw(){const m=$("month").value||today.slice(0,7),es=mine().sort((a,b)=>b.date.localeCompare(a.date)),r=calc(es,undefined,planFor(m)),carry=[0,0];hist.filter(h=>h.month<m).forEach(h=>{carry[0]+=h.net[0];carry[1]+=h.net[1]});
+const tot=r.got.map((g,i)=>g+(i==1?carry[0]:i==2?carry[1]:0)),left=tot.map((g,i)=>g-r.used[i]);
+const [y,mo]=m.split("-").map(Number),len=new Date(y,mo,0).getDate(),cur=today.slice(0,7),days=m<cur?0:m>cur?len:len-now.getDate()+1;
+$("day").textContent=num(days?Math.max(0,left[3])/days:0);$("sum").textContent=`flexible money per day for ${days} days. Received ${num(r.income)} this month.${m<cur&&hist.find(h=>h.month==m)?.plan?" This past month uses the plan saved with it.":""}`;
+if(expd>r.income){const fl=calc(es,expd,planFor(m)).got[3]-r.used[3];$("proj").textContent=`If the expected ${num(expd)} arrives: about ${num(days?Math.max(0,fl)/days:0)} flexible per day. Until it does, spend only what you have received.`}else $("proj").textContent="";
+{const h=hist.filter(x=>x.month<m&&x.income>0).slice(-6),L=plan.lean.reduce((a,b)=>a+b,0);if(h.length>=2){const low=Math.min(...h.map(x=>x.income));$("hint").textContent=Math.abs(low-L)/Math.max(1,L)>.1?`History suggests a lean month of about ${num(low)}, your lowest income in the last ${h.length} months. Your plan assumes ${num(L)}. Use Suggest plan from history under Plan and export.`:""}else $("hint").textContent=""}
+$("jars").replaceChildren(...J.map((j,i)=>{const sv=i==2,d=el("div",null,"jar"+(!sv&&left[i]<0?" over":"")),g=el("div",null,"glass"),x=el("div",null,"fill"),p=sv?(tot[i]>0?r.used[i]/tot[i]*100:0):(left[i]<0?100:tot[i]>0?left[i]/tot[i]*100:0);x.style.height=Math.min(100,p)+"%";g.append(x);
+d.append(g,el("span",j),el("b",num(sv?r.used[i]:Math.abs(left[i]))),el("span",sv?"saved of "+num(tot[i]):left[i]<0?"over":"left"));if(i==1||sv){const c=carry[i==1?0:1];if(c)d.append(el("span",(c>0?"+":"")+num(c)+" carried"))}return d}));
+$("list").replaceChildren(...es.filter(keep).map(e=>{const li=el("li"),ed=el("button","Edit","alt"),b=el("button",pending==e.id?"Tap again to delete":"Delete","alt");
+ed.onclick=()=>startEdit(e);b.onclick=async()=>{if(pending!=e.id){pending=e.id;return draw()}pending=null;try{if(db)await db.doc(P+"/"+e.id).delete();else{items=items.filter(x=>x!==e);draw()}}catch{note("Could not delete. Try again.")}};
+li.append(el("span",`${e.date.slice(8)}  ${e.cat}${e.note?", "+e.note:""} (${e.bucket})${gid&&e.by?" · "+e.by:""}`),el("span",(e.bucket=="Income"?"+":"")+num(e.amount)),ed,b);return li}));
+if(!es.length)$("list").append(el("li","Nothing yet. Add your first entry above."));
+$("charts").replaceChildren();const rows=[...hist.filter(h=>h.month<m).slice(-5).map(h=>({l:h.month.slice(2),v:[h.income,h.used[0]+h.used[1]+h.used[3],h.used[2]]})),{l:m.slice(2),v:[r.income,r.used[0]+r.used[1]+r.used[3],r.used[2]]}];
+bars("Income, spending, saving by month",rows,"green income, amber spent, grey saved");
+const cs={};es.filter(e=>!["Income","Savings"].includes(e.bucket)).forEach(e=>cs[e.cat]=(cs[e.cat]||0)+e.amount);const top=Object.entries(cs).sort((a,b)=>b[1]-a[1]).slice(0,6);
+if(top.length)bars("Spending by category this month",top.map(([l,v])=>({l:l.slice(0,7),v:[v]})));if(gid){const pp={};es.filter(e=>!["Income","Savings"].includes(e.bucket)).forEach(e=>{const k=e.by||"?";pp[k]=(pp[k]||0)+e.amount});if(Object.keys(pp).length>1)bars("Spending by person this month",Object.entries(pp).map(([l,v])=>({l:l.slice(0,7),v:[v]})))}draw2(m,r)}
+function startEdit(e){editId=e.id;editFrom=e.date.slice(0,7);editBy=e.by;f.date.value=e.date;f.amount.value=e.amount;f.bucket.value=e.bucket;cats();if(![...f.cat.options].some(o=>o.value==e.cat))f.cat.append(el("option",e.cat));f.cat.value=e.cat;f.method.value=e.method;f.note.value=e.note||"";$("save").textContent="Update entry";$("ftitle").textContent="Edit entry";$("cancel").hidden=false;f.scrollIntoView()}
+function endEdit(){editId=null;f.amount.value="";f.note.value="";$("save").textContent="Save entry";$("ftitle").textContent="Add money in or out";$("cancel").hidden=true}
+$("cancel").onclick=endEdit;
+f.onsubmit=async ev=>{ev.preventDefault();const e=Object.fromEntries(new FormData(f));e.amount=Number(e.amount);if(me)e.by=(editId&&editBy)||me;$("save").disabled=true;
+try{if(db){editId?await db.doc(P+"/"+editId).set(e):await db.collection(P).add(e)}else if(editId){Object.assign(items.find(x=>x.id==editId),e);draw()}else{items.push({...e,id:String(Date.now())});draw()}
+if(db&&editId&&editFrom!==e.date.slice(0,7)){refreshMonth(editFrom);refreshMonth(e.date.slice(0,7))}note(db?(editId?"Entry updated.":"Entry saved."):"Added, but it will be lost when you close this page.");endEdit()}catch{note("Could not save. Your entry is still in the form.")}$("save").disabled=false};
+pf.onsubmit=async ev=>{ev.preventDefault();const v=k=>J.map((_,i)=>Number(pf[k+i].value)),p={lean:v("lean"),share:v("share")};
+if(p.share.reduce((a,b)=>a+b)!=100){note("The percentages must total 100.");$("status").scrollIntoView();return}
+plan=p;draw();try{if(db){await db.doc(P+"/settings").set(p);await closeMonth($("month").value,mine())}note("Plan saved. Past months keep the plan they were saved with.")}catch{note("Could not save the plan.")}};
+$("suggest").onclick=()=>{const h=hist.filter(x=>x.month<$("month").value&&x.income>0).slice(-6);if(h.length<2){note("Not enough history yet. Suggestions need at least two past months with income.");return}
+const avg=i=>h.reduce((s,x)=>s+x.used[i],0)/h.length,low=Math.min(...h.map(x=>x.income)),e=Math.round(avg(0)),ir=Math.round(avg(1)),rest=Math.max(0,low-e-ir),sv=Math.round(rest*.4);
+[e,ir,sv,rest-sv].forEach((v,i)=>pf["lean"+i].value=v);note(`Suggested from ${h.length} months: lean total ${num(low)}, your lowest income. Review the amounts, then save the plan.`);pf.scrollIntoView()};
+$("export").onclick=async()=>{try{const s=await walk(),q=v=>{v=String(v??"");if(/^[=+\-@]/.test(v))v="'"+v;return'"'+v.replace(/"/g,'""')+'"'};
+const rows=["date,jar,category,note,amount,paid by,added by",...s.docs.map(d=>d.data()).filter(e=>e.date).map(e=>[e.date,e.bucket,e.cat,e.note,e.amount,e.method,e.by].map(q).join(","))];
+await dl.save({filename:"money-jars.csv",data:new Blob([rows.join("\n")],{type:"text/csv"})});note("Export ready.")}catch{note("Export was cancelled or failed.")}};
+async function writeSum(m,es,fresh){const ref=db.doc(P+"/sum-"+m),d=await ref.get(),o=d.exists&&d.data(),pl=(!fresh&&m<today.slice(0,7)&&o&&o.plan)||plan,r=calc(es,undefined,pl),net=[r.got[1]-r.used[1],r.got[2]-r.used[2]].map(Math.round);
+if(!es.length){if(d.exists)await ref.delete();return}if(o&&JSON.stringify(o.net)==JSON.stringify(net)&&o.income==r.income&&JSON.stringify(o.used)==JSON.stringify(r.used)&&JSON.stringify(o.plan)==JSON.stringify(pl))return;await ref.set({month:m,income:r.income,used:r.used,net,plan:pl})}
+async function closeMonth(m,es){if(m!==$("month").value)return;try{await writeSum(m,es)}catch{}}
+async function refreshMonth(m){try{const s=await db.collection(P).where("date",">=",m+"-01").where("date","<=",m+"-31").limit(1000).get();await writeSum(m,s.docs.map(d=>d.data()))}catch{}}
+async function rebuildAll(fresh){try{const s=await walk(),g={};s.docs.map(d=>d.data()).filter(e=>e.date).forEach(e=>(g[e.date.slice(0,7)]??=[]).push(e));let n=0;for(const k in g){await writeSum(k,g[k],fresh);n++}note(`Checked ${n} months.`+(fresh?" All were recalculated with today's plan.":" Past months kept the plan saved with them."))}catch{note("Could not rebuild history.")}}function sub(){unsub.forEach(u=>typeof u=="function"&&u());unsub=[];clearTimeout(timer);const m=$("month").value||today.slice(0,7);let loaded=false;
+timer=setTimeout(()=>{if(!loaded){$("save").disabled=false;warn("Still offline or very slow. You can add entries, but check that they appear in the list before relying on them.")}},10000);
+unsub.push(db.collection(P).where("date",">=",m+"-01").where("date","<=",m+"-31").orderBy("date","desc").limit(1000).onSnapshot(s=>{loaded=true;clearTimeout(timer);warn("");if($("status").textContent.startsWith("Loading"))note("");$("save").disabled=false;
+items=s.docs.map(d=>({...d.data(),id:d.id}));draw();if(!s.metadata?.fromCache)closeMonth(m,items.slice())},()=>{clearTimeout(timer);$("save").disabled=false;warn("Could not load this month. Reload the page to try again.")}));
+unsub.push(db.doc(P+"/exp-"+m).onSnapshot(s=>{expd=s.exists?s.data().amount:0;if(document.activeElement!==$("exp"))$("exp").value=expd||"";draw()},()=>{}));
+unsub.push(db.collection(P).where("month",">=","0").orderBy("month","asc").limit(600).onSnapshot(s=>{hist=s.docs.map(d=>d.data());draw()},()=>{}))}
+$("exp").onchange=async()=>{expd=Number($("exp").value)||0;draw();if(db)try{await db.doc(P+"/exp-"+$("month").value).set({ym:$("month").value,amount:expd})}catch{note("Could not save expected income.")}};
+$("rebuild").onclick=()=>rebuildAll(false);
+let armed=false;$("recalc").onclick=()=>{if(!armed){armed=true;$("recalc").textContent="Tap again to confirm: past carry-overs will change";setTimeout(()=>{armed=false;$("recalc").textContent="Recalculate history with today's plan"},6000);return}armed=false;$("recalc").textContent="Recalculate history with today's plan";rebuildAll(true)};
+$("month").onchange=()=>{if(db)sub();else{expd=0;$("exp").value="";draw()}};
+
+let recs=[],goals=[],accts=[],nwh=[],pend=[];const rf=$("recf"),gf=$("goalf"),af=$("acctf");
+const keep=e=>(!$("fb").value||e.bucket==$("fb").value)&&(!$("q").value||(e.cat+" "+(e.note||"")).toLowerCase().includes($("q").value.toLowerCase()));
+$("fb").replaceChildren(...[["","All jars"],["Income","Income"],...J.map(j=>[j,j])].map(([v,t])=>{const o=el("option",t);o.value=v;return o}));
+$("q").oninput=draw;$("fb").onchange=draw;$("cmp").onchange=()=>draw();
+options(rf.bucket,["Essentials","Irregular","Savings","Flexible","Income"]);
+const needDb=()=>db||(note("Saving is unavailable here. See the warning at the top."),null),colr=k=>db.collection(P+"/lists/"+k);
+function listSub(k,set){base.push(colr(k).onSnapshot(s=>{set(s.docs.map(d=>({...d.data(),id:d.id})));if(k=="acct"&&!s.metadata?.fromCache)saveNw();draw2()},()=>{}))}
+function saveNw(){if(!accts.length)return;const k=today.slice(0,7),a=accts.filter(x=>x.kind=="Asset").reduce((t,x)=>t+x.balance,0),d=accts.filter(x=>x.kind=="Debt").reduce((t,x)=>t+x.balance,0),c=nwh.find(x=>x.month==k);const key=k+"|"+(a-d);if(key==lastNw||(c&&c.net==a-d))return;lastNw=key;db.doc(P+"/lists/nw/"+k).set({month:k,net:a-d,assets:a,debts:d}).catch(()=>{lastNw=null})}
+function draw2(m=$("month").value,r=calc(mine(),undefined,planFor(m))){
+const row=(t,k,x,mid)=>{const li=el("li"),b=el("button","Delete","alt");b.onclick=()=>colr(k).doc(x.id).delete().catch(()=>note("Could not delete."));li.append(el("span",t));if(mid)li.append(mid);li.append(b);return li},
+bal=(k,x)=>{const i=el("input");i.type="number";i.min=0;i.value=x.balance??x.saved;i.style.width="7rem";i.setAttribute("aria-label","Amount for "+(x.name||x.cat));i.onchange=()=>colr(k).doc(x.id).update(k=="goal"?{saved:Number(i.value)||0}:{balance:Number(i.value)||0}).catch(()=>note("Could not update."));return i};
+$("recl").replaceChildren(...recs.map(x=>row(`${x.cat}: ${num(x.amount)} on day ${x.day} (${x.bucket})`,"rec",x)));
+const [cy,cm]=today.split("-").map(Number);
+$("goall").replaceChildren(...goals.map(g=>{const [gy,gm]=g.date.split("-").map(Number),ml=Math.max(1,(gy-cy)*12+gm-cm);return row(`${g.name}: target ${num(g.target)} by ${g.date}, needs about ${num(Math.max(0,g.target-g.saved)/ml)} a month. Saved so far:`,"goal",g,bal("goal",g))}));
+const A=accts.filter(x=>x.kind=="Asset").reduce((t,x)=>t+x.balance,0),D=accts.filter(x=>x.kind=="Debt").reduce((t,x)=>t+x.balance,0);
+$("acctl").replaceChildren(...accts.map(x=>row(`${x.name} (${x.kind}):`,"acct",x,bal("acct",x))));
+$("nwtot").textContent=accts.length?`Net worth: ${num(A-D)} (assets ${num(A)}, debts ${num(D)})`:"No accounts yet.";
+$("nwhist").textContent=nwh.length>1?"Net worth by month: "+nwh.slice().sort((a,b)=>a.month.localeCompare(b.month)).slice(-6).map(x=>x.month+" "+num(x.net)).join(", "):"";
+const B=$("cmp").value,get=k=>k==m?{income:r.income,used:r.used}:hist.find(h=>h.month==k),a=get(m),b=B&&get(B),o=$("cmpout");o.replaceChildren();
+if(B&&!b)o.append(el("p","No saved summary for "+B+". Open that month once, or use Rebuild monthly history."));
+else if(b){const t=el("table"),add=(c,tag="td")=>{const tr=el("tr");c.forEach(x=>tr.append(el(tag,x)));t.append(tr)};add(["",m,B,"Change"],"th");[["Income",a.income,b.income],...J.map((j,i)=>[j+" (used)",a.used[i],b.used[i]])].forEach(([n,x,y])=>add([n,num(x),num(y),(x-y>0?"+":"")+num(x-y)]));o.append(t)}
+$("remind").textContent=db&&m==today.slice(0,7)&&!items.some(e=>e.date==today)?"Nothing logged today yet.":""}
+const saveForm=(form,k,fix,msg)=>form.onsubmit=async ev=>{ev.preventDefault();if(!needDb())return;const e=Object.fromEntries(new FormData(form));fix(e);try{await colr(k).add(e);form.reset();note(msg)}catch{note("Could not save.")}};
+saveForm(rf,"rec",e=>{e.amount=Number(e.amount);e.day=Number(e.day)},"Recurring bill saved.");
+saveForm(gf,"goal",e=>{e.target=Number(e.target);e.saved=Number(e.saved)||0},"Goal saved.");
+saveForm(af,"acct",e=>{e.balance=Number(e.balance)},"Account saved.");
+$("addrec").onclick=async()=>{if(!needDb())return;const m=$("month").value;let n=0;try{for(const r of recs){const rk=r.id+"|"+m;if(items.some(e=>e.rk==rk))continue;await db.collection(P).add({date:`${m}-${pad(r.day)}`,bucket:r.bucket,cat:r.cat,amount:r.amount,method:"Bank",note:"Recurring",rk,...(me?{by:me}:{})});n++}note(n?`Added ${n} recurring entries for ${m}.`:"Nothing to add. Every recurring bill is already in this month.")}catch{note("Could not add recurring entries.")}};
+$("ics").onclick=async()=>{const t=new Date(now.getTime()+864e5),d=`${t.getFullYear()}${pad(t.getMonth()+1)}${pad(t.getDate())}`,s=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//Money jars//EN","BEGIN:VEVENT","UID:money-jars-daily","DTSTAMP:"+d+"T000000Z","DTSTART:"+d+"T200000","RRULE:FREQ=DAILY","SUMMARY:Log today's money","BEGIN:VALARM","TRIGGER:PT0S","ACTION:DISPLAY","DESCRIPTION:Log today's money","END:VALARM","END:VEVENT","END:VCALENDAR"].join("\r\n");try{await dl.save({filename:"money-jars-reminder.ics",data:new Blob([s],{type:"text/calendar"})});note("Open the file to add a daily 8 pm reminder to your calendar.")}catch{note("Reminder file was cancelled.")}};
+async function walk(){const q=db.collection(P).where("date",">=","0"),f0=await q.orderBy("date","asc").limit(1).get(),l0=await q.orderBy("date","desc").limit(1).get();if(!f0.docs.length)return{docs:[]};let [y,mo]=f0.docs[0].data().date.slice(0,7).split("-").map(Number);const end=l0.docs[0].data().date.slice(0,7),out=[];
+for(;;){const m=`${y}-${pad(mo)}`;if(m>end)break;const s=await db.collection(P).where("date",">=",m+"-01").where("date","<=",m+"-31").orderBy("date","asc").limit(1000).get();s.docs.forEach(d=>out.push({data:()=>({...d.data(),id:d.id})}));if(++mo>12){mo=1;y++}}return{docs:out}}
+function parseCSV(t){const rows=[];let r=[],c="",q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch=='"'){if(t[i+1]=='"'){c+='"';i++}else q=false}else c+=ch}else if(ch=='"')q=true;else if(ch==","){r.push(c);c=""}else if(ch=="\n"||ch=="\r"){if(ch=="\r"&&t[i+1]=="\n")i++;r.push(c);rows.push(r);r=[];c=""}else c+=ch}if(c||r.length){r.push(c);rows.push(r)}return rows.filter(x=>x.some(v=>v.trim()))}
+const pd=s=>{s=s.trim();let m;if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);if(m=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/))return`${m[3]}-${pad(+m[2])}-${pad(+m[1])}`;const t=new Date(s);return isNaN(t)?null:`${t.getFullYear()}-${pad(t.getMonth()+1)}-${pad(t.getDate())}`};
+function toEntries(rows){const h=rows[0].map(x=>x.trim().toLowerCase()),ix=(...k)=>h.findIndex(x=>k.some(y=>x.includes(y))),d=ix("date","time"),a=ix("amount"),pi=ix("paid in"),wd=ix("withdrawn"),bk=ix("bucket","jar"),ct=ix("category"),nt=ix("description","details","note"),pm=ix("paid by","method"),n=v=>parseFloat(String(v??"").replace(/[^0-9.\-]/g,""))||0,B=["Income","Essentials","Irregular","Savings","Flexible"];
+if(d<0||(a<0&&pi<0&&wd<0))throw 0;
+return rows.slice(1).map(c=>{const date=pd(c[d]||"");let amt,b;if(pi>=0||wd>=0){const i=n(c[pi]);if(i>0){amt=i;b="Income"}else{amt=Math.abs(n(c[wd]));b="Flexible"}}else{const v=n(c[a]);amt=Math.abs(v);b=bk>=0?B.find(x=>(c[bk]||"").toLowerCase().startsWith(x.toLowerCase().slice(0,5))):(v>0?"Income":"Flexible")}
+if(!date||!amt||!b)return null;return{date,amount:amt,bucket:b,cat:((ct>=0&&c[ct])||"Imported").trim().slice(0,30),method:((pm>=0&&c[pm])||"Mobile money").trim()||"Mobile money",note:nt>=0?(c[nt]||"").trim().slice(0,80):""}}).filter(Boolean).sort((x,y)=>x.date.localeCompare(y.date))}
+$("imp").onchange=async()=>{const file=$("imp").files[0];if(!file)return;const o=$("impout");try{pend=toEntries(parseCSV(await file.text()));o.replaceChildren(el("p",pend.length?`Found ${pend.length} usable rows from ${pend[0].date} to ${pend[pend.length-1].date}. Rows that match entries already saved are skipped.`:"No usable rows found. Check for date, amount and details columns."));
+if(pend.length&&db){const b=el("button","Import "+pend.length+" rows");b.onclick=doImport;o.append(b)}else if(pend.length)o.append(el("p","Saving is unavailable here, so importing is turned off."))}catch{o.replaceChildren(el("p","Could not read that file. It needs a header row with date and amount columns."))}};
+async function doImport(){const g={};pend.forEach(e=>(g[e.date.slice(0,7)]??=[]).push(e));let n=0,sk=0;try{for(const m in g){const s=await db.collection(P).where("date",">=",m+"-01").where("date","<=",m+"-31").limit(1000).get(),have=new Map();s.docs.forEach(d=>{const x=d.data(),k=[x.date,x.amount,x.note||""].join("|");have.set(k,(have.get(k)||0)+1)});
+for(const e of g[m]){const k=[e.date,e.amount,e.note].join("|");if(have.get(k)>0){have.set(k,have.get(k)-1);sk++;continue}await db.collection(P).add(me?{...e,by:me}:e);n++}}for(const m in g)await refreshMonth(m);note(`Imported ${n} entries, skipped ${sk} already saved.`)}catch{for(const m in g)await refreshMonth(m);note(`Import stopped after ${n} entries. Run it again to continue; saved rows are skipped.`)}$("impout").replaceChildren();$("imp").value=""}
+
+const PLAN0=JSON.parse(JSON.stringify(plan));let PERSONAL,groups=[],memb=[],base=[],firstG=true;
+const rid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,"0")).join(""),gpath=g=>"shared/"+g+"/book";
+function connect(){[...base,...unsub].forEach(u=>typeof u=="function"&&u());base=[];unsub=[];items=[];hist=[];recs=[];goals=[];accts=[];nwh=[];memb=[];expd=0;lastNw=null;editId=null;pending=null;editFrom=undefined;plan=JSON.parse(JSON.stringify(PLAN0));endEdit();$("exp").value="";fields();draw();renderLedgers();
+base.push(db.doc(P+"/settings").onSnapshot(s=>{if(s.exists){plan=s.data();fields();draw()}},()=>{}));
+["rec","goal","acct","nw"].forEach((k,i)=>listSub(k,[v=>recs=v,v=>goals=v,v=>accts=v,v=>nwh=v][i]));
+if(gid)base.push(colr("members").onSnapshot(s=>{memb=s.docs.map(d=>d.data());renderLedgers()},()=>{}));sub()}
+function switchLedger(g){if(g===gid)return;const x=groups.find(y=>y.gid==g);if(g&&!x)g="";gid=g;P=g?gpath(g):PERSONAL;me=g?x.me:"";try{localStorage.setItem("mj-ledger",gid)}catch{}connect()}
+function renderLedgers(){const sel=$("ledger");sel.replaceChildren(...[["","Personal"],...groups.map(g=>[g.gid,g.name])].map(([v,t])=>{const o=el("option",t);o.value=v;return o}));sel.value=gid;
+$("ledgers").replaceChildren(...groups.map(g=>{const li=el("li"),c=el("input"),b=el("button","Leave","alt");c.value=g.gid;c.readOnly=true;c.setAttribute("aria-label","Invite code for "+g.name);c.onfocus=()=>c.select();
+b.onclick=async()=>{try{await db.doc(gpath(g.gid)+"/lists/members/"+uid).delete();await db.doc(PERSONAL+"/lists/groups/"+g.gid).delete();note("Left "+g.name+". Its entries stay for the other members.")}catch{note("Could not leave.")}};li.append(el("span",g.name),c,b);return li}));
+const x=groups.find(y=>y.gid==gid);$("members").textContent=gid&&x?`Shared account: ${x.name}. Members: ${memb.map(m=>m.name).join(", ")||x.me}. Everyone with the invite code can see and change everything here.`:""}
+function groupsSub(){db.collection(PERSONAL+"/lists/groups").onSnapshot(s=>{groups=s.docs.map(d=>d.data());if(gid&&!groups.some(x=>x.gid==gid))switchLedger("");renderLedgers();
+if(firstG){firstG=false;let sv="";try{sv=localStorage.getItem("mj-ledger")||""}catch{}if(sv&&groups.some(x=>x.gid==sv))switchLedger(sv)}
+if(want&&groups.some(x=>x.gid==want)){const w=want;want=null;switchLedger(w)}},()=>{})}
+$("ledger").onchange=()=>switchLedger($("ledger").value);
+$("mkg").onsubmit=async ev=>{ev.preventDefault();if(!needDb())return;const d=Object.fromEntries(new FormData($("mkg"))),g=rid();try{await db.doc(gpath(g)+"/meta").set({name:d.name,created:today});await db.doc(gpath(g)+"/lists/members/"+uid).set({uid,name:d.me});want=g;await db.doc(PERSONAL+"/lists/groups/"+g).set({gid:g,name:d.name,me:d.me});$("mkg").reset();note("Shared account created. Copy its invite code from the list above and send it to the other members.")}catch{want=null;note("Could not create the shared account. Shared accounts need Contributor or Editor access to this app.")}};
+$("jng").onsubmit=async ev=>{ev.preventDefault();if(!needDb())return;const d=Object.fromEntries(new FormData($("jng"))),g=d.code.trim().toLowerCase();
+if(!/^[0-9a-f]{32}$/.test(g)){note("That does not look like an invite code. It is 32 letters and numbers.");return}
+if(groups.some(x=>x.gid==g)){note("You are already in that shared account.");return}
+try{const m=await db.doc(gpath(g)+"/meta").get();if(!m.exists){note("Code not found, or you do not have access to shared accounts in this app.");return}
+await db.doc(gpath(g)+"/lists/members/"+uid).set({uid,name:d.me});want=g;await db.doc(PERSONAL+"/lists/groups/"+g).set({gid:g,name:m.data().name,me:d.me});$("jng").reset();note("Joined "+m.data().name+".")}catch{want=null;note("Could not join. Shared accounts need Contributor or Editor access to this app.")}};
+
+let key=null,rawdb,idle;const te=new TextEncoder(),td=new TextDecoder(),b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),KEEP=["date","month","ym","test"];
+const derive=async(pw,salt)=>crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},await crypto.subtle.importKey("raw",te.encode(pw),"PBKDF2",false,["deriveKey"]),{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+const seal=async o=>{const iv=crypto.getRandomValues(new Uint8Array(12));return b64(iv)+"."+b64(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,te.encode(JSON.stringify(o))))};
+const unseal=async t=>{const [i,c]=t.split(".");return JSON.parse(td.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:ub(i)},key,ub(c))))};
+const pack=async(p,d)=>{if(!(key&&p.startsWith("data/users/")&&!p.endsWith("/vault")))return d;const o={};KEEP.forEach(k=>{if(k in d)o[k]=d[k]});o.enc=await seal(d);return o};
+const unpack=async d=>{if(!d||!d.enc||!key)return d;try{return{...d,...await unseal(d.enc)}}catch{return d}};
+const dsnap=async s=>({exists:s.exists,id:s.id,metadata:s.metadata,_d:await unpack(s.data?.()),data(){return this._d}}),qsnap=async s=>({metadata:s.metadata,docs:await Promise.all(s.docs.map(dsnap))});
+function wrap(r){const D=p=>({get:async()=>dsnap(await r.doc(p).get()),set:async d=>r.doc(p).set(await pack(p,d)),delete:()=>r.doc(p).delete(),
+update:async d=>{const s=await r.doc(p).get();await r.doc(p).set(await pack(p,{...(s.exists?await unpack(s.data()):{}),...d}))},
+onSnapshot(n,e){let q=0;return r.doc(p).onSnapshot(async s=>{const i=++q,x=await dsnap(s);if(i==q)n(x)},e)}}),
+Q=(q,c)=>({where:(...a)=>Q(q.where(...a),c),orderBy:(...a)=>Q(q.orderBy(...a),c),limit:n=>Q(q.limit(n),c),get:async()=>qsnap(await q.get()),doc:id=>D(c+"/"+id),add:async d=>q.add(await pack(c+"/x",d)),
+onSnapshot(n,e){let k=0;return q.onSnapshot(async s=>{const i=++k,x=await qsnap(s);if(i==k)n(x)},e)}});return{doc:D,collection:c=>Q(r.collection(c),c)}}
+async function unlock(){$("gate").hidden=false;$("app").hidden=true;const vref=rawdb.doc(PERSONAL+"/vault"),v=await vref.get(),first=!v.exists;
+$("pl2").hidden=!first;$("pw2").required=first;$("gmsg").textContent=first?"Create a passphrase. Your data is encrypted with it in this browser. If you forget it, your data cannot be recovered.":"Enter your passphrase to unlock.";$("gb").textContent=first?"Create and unlock":"Unlock";
+return new Promise(res=>{let tries=0;$("lockf").onsubmit=async ev=>{ev.preventDefault();const pw=$("pw").value;$("gb").disabled=true;
+try{if(first){if(pw!==$("pw2").value){$("gmsg").textContent="The passphrases do not match.";return}const salt=crypto.getRandomValues(new Uint8Array(16));key=await derive(pw,salt);await vref.set({salt:b64(salt),check:await seal("mj-ok")})}
+else{key=await derive(pw,ub(v.data().salt));try{if(await unseal(v.data().check)!=="mj-ok")throw 0}catch{key=null;tries++;await new Promise(r=>setTimeout(r,Math.min(30000,500*2**tries)));$("gmsg").textContent="Wrong passphrase.";return}}
+$("pw").value=$("pw2").value="";$("gate").hidden=true;$("app").hidden=false;["keydown","pointerdown"].forEach(e=>addEventListener(e,()=>{clearTimeout(idle);idle=setTimeout(()=>location.reload(),9e5)}));idle=setTimeout(()=>location.reload(),9e5);res()}finally{$("gb").disabled=false}}})}
+$("lockn").onclick=()=>location.reload();
+$("encall").onclick=async()=>{if(gid||!needDb())return;let n=0;const redo=async(path,s)=>{for(const d of s.docs){const {id,...x}=d.data();await db.doc(path+"/"+(d.id||id)).set(x);n++}};
+try{note("Encrypting…");await redo(P,await walk());await redo(P,await db.collection(P).where("month",">=","0").limit(1000).get());await redo(P,await db.collection(P).where("ym",">=","0").limit(1000).get());
+for(const k of["rec","goal","acct","nw","groups"])await redo(P+"/lists/"+k,await db.collection(P+"/lists/"+k).limit(1000).get());const st=await db.doc(P+"/settings").get();if(st.exists){await db.doc(P+"/settings").set(st.data());n++}note(`Encrypted ${n} records.`)}catch{note("Encryption stopped part way. Run it again to finish.")}};
+$("tload").onclick=async()=>{if(!needDb())return;const y=today.slice(0,4),E=(d,b,c,a,n)=>({date:`${y}-12-${pad(d)}`,bucket:b,cat:c,amount:a,method:"Mobile money",note:n,test:true,...(me?{by:me}:{})}),
+rows=[E(1,"Income","Salary / pay",38000,"Test salary"),E(12,"Income","Business / side income",12000,"Test side job"),E(20,"Income","Business / side income",9000,"Test sale"),E(1,"Essentials","Rent",9000,"Test rent"),E(3,"Essentials","Food",2500,"Test groceries"),E(8,"Essentials","Transport",1200,"Test fares"),E(10,"Essentials","Utilities and airtime",1800,"Test power and airtime"),E(15,"Essentials","Food",3100,"Test groceries"),E(5,"Irregular","School / health",4000,"Test school fees"),E(2,"Savings","Emergency fund",3000,"Test saving"),E(15,"Savings","Goal savings",1500,"Test goal"),E(6,"Flexible","Leisure",1500,"Test movie"),E(14,"Flexible","Eating out",900,"Test lunch"),E(18,"Flexible","Gifts",2200,"Test gift"),E(21,"Flexible","Leisure",600,"Test games")];
+try{for(const r of rows)await db.collection(P).add(r);await refreshMonth(y+"-12");note(`Added ${rows.length} test entries for December ${y}. Remove them when you are finished.`)}catch{note("Could not add test data.")}};
+$("tdel").onclick=async()=>{if(!needDb())return;try{const s=await db.collection(P).where("test","==",true).limit(1000).get(),ms=new Set();for(const d of s.docs){ms.add(d.data().date.slice(0,7));await db.doc(P+"/"+d.id).delete()}for(const m of ms)await refreshMonth(m);note(`Removed ${s.docs.length} test entries.`)}catch{note("Could not remove test data.")}};
+fields();draw();
+(async()=>{const off=()=>{db=null;$("save").disabled=false;note("");warn("NOT SAVING. Only people signed in to the owner's Claude organisation can save entries here. If you are signed out or outside it, anything you add is lost when you close this page.")};
+try{const u=await window.claude?.use("user");uid=await u?.id();db=uid&&await window.claude.use("db");if(!db)return off();PERSONAL=P="data/users/"+uid;rawdb=db;await unlock();db=wrap(rawdb);dl=await window.claude.use("downloads");$("export").hidden=!dl;$("ics").hidden=!dl;$("rebuild").hidden=false;$("recalc").hidden=false;groupsSub();connect()}catch{off()}})();
+</script>
