@@ -44,7 +44,7 @@ svg{width:100%;height:auto;display:block}table{width:100%;border-collapse:collap
 <h2>Entries this month</h2><div class="row"><input id="q" type="search" placeholder="Search category or note" aria-label="Search entries" style="flex:2 1 12rem"><select id="fb" aria-label="Filter by jar" style="flex:1 1 8rem"></select></div><ul id="list"></ul>
 <h2>Trends</h2><div id="charts"></div>
 <details><summary>Personal and shared accounts</summary>
-<p>Your personal account is private to you. A shared account for a couple, family or group has its own budget, entries, goals and net worth, and every member sees and can change all of it. Each member must be added to this app as a Contributor or Editor by its owner, and anyone with the invite code can join, so treat the code like a password.</p>
+<p>Your personal account is private to you. A shared account for a couple, family or group has its own budget, entries, goals and net worth, and every member sees and can change all of it. Each member needs their own account in this app, and anyone with the invite code can join, so treat the code like a password.</p>
 <ul id="ledgers"></ul>
 <form id="mkg"><label>Shared account name<input name="name" required maxlength="40"></label><label>Your name in it<input name="me" required maxlength="24"></label><button>Create shared account</button></form>
 <form id="jng"><label>Invite code<input name="code" required maxlength="80" autocomplete="off"></label><label>Your name in it<input name="me" required maxlength="24"></label><button>Join with code</button></form></details>
@@ -67,6 +67,35 @@ svg{width:100%;height:auto;display:block}table{width:100%;border-collapse:collap
 <div class="row"><button class="alt" id="suggest" type="button">Suggest plan from history</button><button class="alt" id="export" type="button" hidden>Export all entries (CSV)</button><button class="alt" id="rebuild" type="button" hidden>Rebuild missing monthly history</button><button class="alt" id="recalc" type="button" hidden>Recalculate history with today's plan</button><button class="alt" id="ics" type="button" hidden>Daily reminder (calendar file)</button></div>
 </details>
 </main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.58.0/dist/umd/supabase.min.js"></script>
+<script>
+(()=>{const SBURL="https://asildkghdlvhjufrolzr.supabase.co",KEY="sb_publishable_nwLxgB9iogqp6WIPZRESrQ_NsWuNiFC",sb=supabase.createClient(SBURL,KEY);let user=null,sess=null,pend={},live=new Set(),tm;
+document.getElementById("app").hidden=true;
+const rid=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),b=>b.toString(16).padStart(2,"0")).join(""),ok=r=>{if(r.error)throw r.error;return r.data};
+const fire=()=>{clearTimeout(tm);tm=setTimeout(()=>live.forEach(f=>f()),250)};
+function loc(p){let m=p.match(/^data\/users\/([0-9a-f-]{36})(?:\/(.*))?$/);if(m)return{ledger:"u:"+m[1],rel:m[2]||""};m=p.match(/^shared\/([0-9a-f]{32})\/book(?:\/(.*))?$/);if(m)return{ledger:"g:"+m[1],rel:m[2]||""};throw new Error("bad path")}
+const watch=(run,n,e)=>{let prev;const f=()=>run().then(x=>{const k=JSON.stringify(x.docs?x.docs.map(d=>[d.id,d.data()]):[x.exists,x.data()]);if(k!==prev){prev=k;n(x)}},e);live.add(f);f();return()=>live.delete(f)};
+function Q(path,fl=[],ord=null,lim=1000){const{ledger,rel}=loc(path),build=()=>{let q=sb.from("docs").select("id,data").eq("ledger",ledger).eq("parent",rel);for(const[f,o,v]of fl){const c="data->>"+f,s=String(v);q=o==">="?q.gte(c,s):o=="<="?q.lte(c,s):o=="<"?q.lt(c,s):o==">"?q.gt(c,s):q.eq(c,s)}if(ord)q=q.order("data->>"+ord[0],{ascending:ord[1]!="desc"});return q.limit(lim)},
+run=async()=>({docs:ok(await build()).map(r=>({id:r.id,data:()=>r.data})),metadata:{fromCache:false}});
+return{where:(f,o,v)=>Q(path,[...fl,[f,o,v]],ord,lim),orderBy:(f,d="asc")=>Q(path,fl,[f,d],lim),limit:n=>Q(path,fl,ord,n),get:run,onSnapshot:(n,e)=>watch(run,n,e),doc:id=>D(path+"/"+id),
+add:async d=>{const id=rid();ok(await sb.from("docs").insert({ledger,parent:rel,id,data:d}));fire();return D(path+"/"+id)}}}
+function D(path){const{ledger,rel}=loc(path),i=rel.lastIndexOf("/"),parent=i<0?"":rel.slice(0,i),id=rel.slice(i+1);
+const get=async()=>{if(ledger[0]=="g"&&rel=="meta"){const n=ok(await sb.rpc("peek_ledger",{p_id:ledger.slice(2)}));return{exists:!!n,id,data:()=>({name:n}),metadata:{fromCache:false}}}
+const r=ok(await sb.from("docs").select("data").eq("ledger",ledger).eq("parent",parent).eq("id",id).maybeSingle());return{exists:!!r,id,data:()=>r?.data,metadata:{fromCache:false}}};
+const set=async d=>{if(ledger[0]=="g"){const g=ledger.slice(2);if(rel=="meta"){pend[g]=d.name;return}if(parent=="lists/members"){if(pend[g]){ok(await sb.rpc("create_ledger",{p_id:g,p_name:pend[g],p_me:d.name}));delete pend[g]}else ok(await sb.rpc("join_ledger",{p_id:g,p_me:d.name}))}}
+ok(await sb.from("docs").upsert({ledger,parent,id,data:d,updated_at:new Date().toISOString()}));fire()};
+return{get,set,update:async d=>{const c=await get();await set({...(c.data()||{}),...d})},onSnapshot:(n,e)=>watch(get,n,e),
+delete:async()=>{ok(await sb.from("docs").delete().eq("ledger",ledger).eq("parent",parent).eq("id",id));if(ledger[0]=="g"&&parent=="lists/members")ok(await sb.from("members").delete().eq("ledger_id",ledger.slice(2)).eq("user_id",user.id));fire()}}}
+const DB={doc:D,collection:Q};
+function gate(){return new Promise(res=>{const d=document.createElement("div");d.style.cssText="max-width:26rem;margin:12vh auto;padding:1rem;font-family:system-ui";
+d.innerHTML='<h1>Money jars</h1><p class="m">Sign in to continue.</p><form><label>Email<input name="e" type="email" required autocomplete="username" style="width:100%;min-height:44px"></label><label>Password<input name="p" type="password" minlength="8" required autocomplete="current-password" style="width:100%;min-height:44px"></label><div style="display:flex;gap:.6rem;margin-top:.8rem"><button style="min-height:44px;flex:1">Sign in</button><button type="button" class="su" style="min-height:44px;flex:1">Create account</button></div></form>';document.body.prepend(d);
+const f=d.querySelector("form"),msg=t=>d.querySelector(".m").textContent=t,go=async fn=>{const r=await fn(f.e.value,f.p.value);if(r.error){msg(r.error.message);return}if(r.data.session){d.remove();res(r.data.session)}else msg("Check your email to confirm your account, then sign in.")};
+f.onsubmit=ev=>{ev.preventDefault();go((email,password)=>sb.auth.signInWithPassword({email,password}))};d.querySelector(".su").onclick=()=>go((email,password)=>sb.auth.signUp({email,password}))})}
+window.claude={use:async n=>{sess=sess||(async()=>{const s=(await sb.auth.getSession()).data.session||await gate();user=s.user;
+sb.channel("mj").on("postgres_changes",{event:"*",schema:"public",table:"docs"},fire).on("postgres_changes",{event:"*",schema:"public",table:"members"},fire).subscribe();setInterval(fire,20000);
+const b=document.createElement("button");b.className="alt";b.type="button";b.textContent="Sign out";b.onclick=()=>sb.auth.signOut().then(()=>location.reload());document.getElementById("lockn").parentNode.append(b)})();await sess;
+return n=="user"?{id:async()=>user.id}:n=="db"?DB:{save:async({filename,data})=>{const a=document.createElement("a");a.href=URL.createObjectURL(data);a.download=filename;a.click()}}}}})();
+</script>
 <script>
 const J=["Essentials","Irregular","Savings","Flexible"],$=id=>document.getElementById(id),f=$("add"),pf=$("plan");
 const C={Income:["Salary / pay","Business / side income","Other"],Essentials:["Food","Rent","Transport","Utilities and airtime","Debt payment","School / health","Fees and charges","Other"],Irregular:["School / health","Repairs","Annual bills","Family support","Other"],Savings:["Emergency fund","Goal savings"],Flexible:["Leisure","Eating out","Gifts","Other"]};
@@ -190,12 +219,12 @@ function groupsSub(){db.collection(PERSONAL+"/lists/groups").onSnapshot(s=>{grou
 if(firstG){firstG=false;let sv="";try{sv=localStorage.getItem("mj-ledger")||""}catch{}if(sv&&groups.some(x=>x.gid==sv))switchLedger(sv)}
 if(want&&groups.some(x=>x.gid==want)){const w=want;want=null;switchLedger(w)}},()=>{})}
 $("ledger").onchange=()=>switchLedger($("ledger").value);
-$("mkg").onsubmit=async ev=>{ev.preventDefault();if(!needDb())return;const d=Object.fromEntries(new FormData($("mkg"))),g=rid();try{await db.doc(gpath(g)+"/meta").set({name:d.name,created:today});await db.doc(gpath(g)+"/lists/members/"+uid).set({uid,name:d.me});want=g;await db.doc(PERSONAL+"/lists/groups/"+g).set({gid:g,name:d.name,me:d.me});$("mkg").reset();note("Shared account created. Copy its invite code from the list above and send it to the other members.")}catch{want=null;note("Could not create the shared account. Shared accounts need Contributor or Editor access to this app.")}};
+$("mkg").onsubmit=async ev=>{ev.preventDefault();if(!needDb())return;const d=Object.fromEntries(new FormData($("mkg"))),g=rid();try{await db.doc(gpath(g)+"/meta").set({name:d.name,created:today});await db.doc(gpath(g)+"/lists/members/"+uid).set({uid,name:d.me});want=g;await db.doc(PERSONAL+"/lists/groups/"+g).set({gid:g,name:d.name,me:d.me});$("mkg").reset();note("Shared account created. Copy its invite code from the list above and send it to the other members.")}catch{want=null;note("Could not create the shared account. Check your connection and try again.")}};
 $("jng").onsubmit=async ev=>{ev.preventDefault();if(!needDb())return;const d=Object.fromEntries(new FormData($("jng"))),g=d.code.trim().toLowerCase();
 if(!/^[0-9a-f]{32}$/.test(g)){note("That does not look like an invite code. It is 32 letters and numbers.");return}
 if(groups.some(x=>x.gid==g)){note("You are already in that shared account.");return}
 try{const m=await db.doc(gpath(g)+"/meta").get();if(!m.exists){note("Code not found, or you do not have access to shared accounts in this app.");return}
-await db.doc(gpath(g)+"/lists/members/"+uid).set({uid,name:d.me});want=g;await db.doc(PERSONAL+"/lists/groups/"+g).set({gid:g,name:m.data().name,me:d.me});$("jng").reset();note("Joined "+m.data().name+".")}catch{want=null;note("Could not join. Shared accounts need Contributor or Editor access to this app.")}};
+await db.doc(gpath(g)+"/lists/members/"+uid).set({uid,name:d.me});want=g;await db.doc(PERSONAL+"/lists/groups/"+g).set({gid:g,name:m.data().name,me:d.me});$("jng").reset();note("Joined "+m.data().name+".")}catch{want=null;note("Could not join. Check your connection and try again.")}};
 
 let key=null,rawdb,idle;const te=new TextEncoder(),td=new TextDecoder(),b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),ub=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)),KEEP=["date","month","ym","test"];
 const derive=async(pw,salt)=>crypto.subtle.deriveKey({name:"PBKDF2",salt,iterations:310000,hash:"SHA-256"},await crypto.subtle.importKey("raw",te.encode(pw),"PBKDF2",false,["deriveKey"]),{name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
